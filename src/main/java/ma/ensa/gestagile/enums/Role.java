@@ -1,4 +1,4 @@
-package ma.ensa.gestagile.entity;
+package ma.ensa.gestagile.enums;
 
 public enum Role {
     PRODUCT_OWNER,

@@ -2,7 +2,7 @@ package ma.ensa.gestagile.entity;
 
 import jakarta.persistence.*;
 import lombok.Data;
-import java.util.List;
+import ma.ensa.gestagile.enums.Status;
 
 @Data
 @Entity

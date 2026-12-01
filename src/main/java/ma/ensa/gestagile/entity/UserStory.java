@@ -2,20 +2,30 @@ package ma.ensa.gestagile.entity;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import ma.ensa.gestagile.enums.Priority;
+import ma.ensa.gestagile.enums.Status;
+
 import java.util.List;
 
-@Data
+@Setter
+@Getter
+@NoArgsConstructor
 @Entity
 public class UserStory {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
     private String title;
 
     @Column(length = 1000)
     private String description;
 
-    private Integer priority;
+    @Enumerated(EnumType.STRING)
+    private Priority priority;
 
     @Enumerated(EnumType.STRING)
     private Status status;
