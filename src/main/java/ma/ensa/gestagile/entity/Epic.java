@@ -1,7 +1,6 @@
 package ma.ensa.gestagile.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -22,11 +21,14 @@ public class Epic {
     @Column(length = 1000)
     private String description;
 
+    @Column(nullable = false)
+    private boolean defaultEpic = false;
+
     @ManyToOne
     @JoinColumn(name = "product_backlog_id")
     private ProductBacklog productBacklog;
 
-    @OneToMany(mappedBy = "epic", cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "epic", cascade = {CascadeType.PERSIST, CascadeType.MERGE})
     private List<UserStory> userStories;
 
 }

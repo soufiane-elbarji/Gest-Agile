@@ -1,12 +1,15 @@
 package ma.ensa.gestagile.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import ma.ensa.gestagile.enums.Status;
 
-@Data
+@Setter
+@Getter
+@NoArgsConstructor
 @Entity
-@Table(name = "tasks")
 public class Task {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

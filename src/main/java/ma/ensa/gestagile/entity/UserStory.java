@@ -1,7 +1,6 @@
 package ma.ensa.gestagile.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -31,7 +30,7 @@ public class UserStory {
     private Status status;
 
     @ManyToOne
-    @JoinColumn(name = "epic_id")
+    @JoinColumn(name = "epic_id", nullable = false)
     private Epic epic;
 
     @ManyToOne
