@@ -2,7 +2,11 @@ package ma.ensa.gestagile.service.impl;
 
 import jakarta.persistence.EntityNotFoundException;
 import ma.ensa.gestagile.dao.UserRepository;
+import ma.ensa.gestagile.dto.request.UserCreateDTO;
+import ma.ensa.gestagile.dto.request.UserUpdateDTO;
+import ma.ensa.gestagile.dto.response.UserResponseDTO;
 import ma.ensa.gestagile.entity.User;
+import ma.ensa.gestagile.mapper.UserMapper;
 import ma.ensa.gestagile.service.UserService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,52 +21,59 @@ import java.util.Optional;
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
+    private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public UserServiceImpl(UserRepository userRepository) {
+    public UserServiceImpl(UserRepository userRepository, UserMapper userMapper) {
         this.userRepository = userRepository;
+        this.userMapper = userMapper;
     }
 
     @Override
-    public User createUser(User user) {
-        if (userRepository.findByEmail(user.getEmail()).isPresent()) {
-            throw new IllegalArgumentException("Email already exists: " + user.getEmail());
+    public UserResponseDTO createUser(UserCreateDTO dto) {
+        if (userRepository.findByEmail(dto.getEmail()).isPresent()) {
+            throw new IllegalArgumentException("Email already exists: " + dto.getEmail());
         }
-        if (userRepository.findByUsername(user.getUsername()).isPresent()) {
-            throw new IllegalArgumentException("Username already exists: " + user.getUsername());
+        if (userRepository.findByUsername(dto.getUsername()).isPresent()) {
+            throw new IllegalArgumentException("Username already exists: " + dto.getUsername());
         }
 
-        user.setPassword(passwordEncoder.encode(user.getPassword()));
-        return userRepository.save(user);
+        User user = userMapper.toEntity(dto);
+        user.setPassword(passwordEncoder.encode(dto.getPassword()));
+
+        User saved = userRepository.save(user);
+        return userMapper.toResponseDTO(saved);
     }
 
     @Override
-    public User updateUser(Long id, User user) {
+    public UserResponseDTO updateUser(Long id, UserUpdateDTO dto) {
         User existingUser = userRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + id));
 
-        userRepository.findByEmail(user.getEmail())
-                .filter(found -> !found.getId().equals(id))
-                .ifPresent(found -> {
-                    throw new IllegalArgumentException("Email already exists: " + user.getEmail());
-                });
-
-        userRepository.findByUsername(user.getUsername())
-                .filter(found -> !found.getId().equals(id))
-                .ifPresent(found -> {
-                    throw new IllegalArgumentException("Username already exists: " + user.getUsername());
-                });
-
-        existingUser.setEmail(user.getEmail());
-        existingUser.setUsername(user.getUsername());
-        if (user.getRole() != null) {
-            existingUser.setRole(user.getRole());
-        }
-        if (user.getPassword() != null && !user.getPassword().isBlank()) {
-            existingUser.setPassword(passwordEncoder.encode(user.getPassword()));
+        if (dto.getEmail() != null && !dto.getEmail().isBlank()) {
+            userRepository.findByEmail(dto.getEmail())
+                    .filter(found -> !found.getId().equals(id))
+                    .ifPresent(found -> {
+                        throw new IllegalArgumentException("Email already exists: " + dto.getEmail());
+                    });
         }
 
-        return userRepository.save(existingUser);
+        if (dto.getUsername() != null && !dto.getUsername().isBlank()) {
+            userRepository.findByUsername(dto.getUsername())
+                    .filter(found -> !found.getId().equals(id))
+                    .ifPresent(found -> {
+                        throw new IllegalArgumentException("Username already exists: " + dto.getUsername());
+                    });
+        }
+
+        userMapper.updateEntityFromDto(dto, existingUser);
+
+        if (dto.getPassword() != null && !dto.getPassword().isBlank()) {
+            existingUser.setPassword(passwordEncoder.encode(dto.getPassword()));
+        }
+
+        User saved = userRepository.save(existingUser);
+        return userMapper.toResponseDTO(saved);
     }
 
     @Override
@@ -76,13 +87,13 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<User> findAllUsers() {
-        return userRepository.findAll();
+    public List<UserResponseDTO> findAllUsers() {
+        return userMapper.toResponseDTOList(userRepository.findAll());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<User> findUserById(Long id) {
-        return userRepository.findById(id);
+    public Optional<UserResponseDTO> findUserById(Long id) {
+        return userRepository.findById(id).map(userMapper::toResponseDTO);
     }
 }
