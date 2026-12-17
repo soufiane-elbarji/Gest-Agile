@@ -4,11 +4,14 @@ import jakarta.persistence.EntityNotFoundException;
 import ma.ensa.gestagile.dao.SprintBacklogRepository;
 import ma.ensa.gestagile.dao.TaskRepository;
 import ma.ensa.gestagile.dao.UserStoryRepository;
+import ma.ensa.gestagile.dto.request.TaskRequestDTO;
+import ma.ensa.gestagile.dto.response.TaskResponseDTO;
 import ma.ensa.gestagile.entity.SprintBacklog;
 import ma.ensa.gestagile.entity.Task;
 import ma.ensa.gestagile.entity.UserStory;
 import ma.ensa.gestagile.enums.SprintStatus;
 import ma.ensa.gestagile.enums.Status;
+import ma.ensa.gestagile.mapper.TaskMapper;
 import ma.ensa.gestagile.service.TaskService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,19 +26,22 @@ public class TaskServiceImpl implements TaskService {
     private final TaskRepository taskRepository;
     private final UserStoryRepository userStoryRepository;
     private final SprintBacklogRepository sprintBacklogRepository;
+    private final TaskMapper taskMapper;
 
     public TaskServiceImpl(
             TaskRepository taskRepository,
             UserStoryRepository userStoryRepository,
-            SprintBacklogRepository sprintBacklogRepository) {
+            SprintBacklogRepository sprintBacklogRepository,
+            TaskMapper taskMapper) {
         this.taskRepository = taskRepository;
         this.userStoryRepository = userStoryRepository;
         this.sprintBacklogRepository = sprintBacklogRepository;
+        this.taskMapper = taskMapper;
     }
 
     @Override
-    public Task createTask(Long userStoryId, Task task) {
-        if (task == null || task.getTitle() == null || task.getTitle().isBlank()) {
+    public TaskResponseDTO createTask(Long userStoryId, TaskRequestDTO dto) {
+        if (dto == null || dto.getTitle() == null || dto.getTitle().isBlank()) {
             throw new IllegalArgumentException("Task title cannot be empty");
         }
 
@@ -44,6 +50,7 @@ public class TaskServiceImpl implements TaskService {
 
         ensureSprintNotClosed(userStory.getSprintBacklog());
 
+        Task task = taskMapper.toEntity(dto);
         task.setUserStory(userStory);
         task.setSprintBacklog(userStory.getSprintBacklog());
 
@@ -51,24 +58,22 @@ public class TaskServiceImpl implements TaskService {
             task.setStatus(Status.TO_DO);
         }
 
-        return taskRepository.save(task);
+        Task saved = taskRepository.save(task);
+        return taskMapper.toResponseDTO(saved);
     }
 
     @Override
-    public Task updateTask(Long id, Task task) {
+    public TaskResponseDTO updateTask(Long id, TaskRequestDTO dto) {
         Task existing = getTaskOrThrow(id);
         ensureSprintNotClosed(existing.getSprintBacklog());
 
-        if (task.getTitle() != null && !task.getTitle().isBlank()) {
-            existing.setTitle(task.getTitle());
-        }
-        existing.setDescription(task.getDescription());
-
-        if (task.getStatus() != null) {
-            existing.setStatus(task.getStatus());
+        if (dto.getTitle() != null && dto.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Task title cannot be blank");
         }
 
-        return taskRepository.save(existing);
+        taskMapper.updateEntityFromDto(dto, existing);
+        Task saved = taskRepository.save(existing);
+        return taskMapper.toResponseDTO(saved);
     }
 
     @Override
@@ -87,48 +92,49 @@ public class TaskServiceImpl implements TaskService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Task> findAllTasks() {
-        return taskRepository.findAll();
+    public List<TaskResponseDTO> findAllTasks() {
+        return taskMapper.toResponseDTOList(taskRepository.findAll());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<Task> findTaskById(Long id) {
-        return taskRepository.findById(id);
+    public Optional<TaskResponseDTO> findTaskById(Long id) {
+        return taskRepository.findById(id).map(taskMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Task> findTasksByUserStory(Long userStoryId) {
+    public List<TaskResponseDTO> findTasksByUserStory(Long userStoryId) {
         if (!userStoryRepository.existsById(userStoryId)) {
             throw new EntityNotFoundException("UserStory not found with id: " + userStoryId);
         }
-        return taskRepository.findByUserStoryId(userStoryId);
+        return taskMapper.toResponseDTOList(taskRepository.findByUserStoryId(userStoryId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Task> findTasksBySprintBacklog(Long sprintBacklogId) {
+    public List<TaskResponseDTO> findTasksBySprintBacklog(Long sprintBacklogId) {
         if (!sprintBacklogRepository.existsById(sprintBacklogId)) {
             throw new EntityNotFoundException("SprintBacklog not found with id: " + sprintBacklogId);
         }
-        return taskRepository.findBySprintBacklogId(sprintBacklogId);
+        return taskMapper.toResponseDTOList(taskRepository.findBySprintBacklogId(sprintBacklogId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Task> findTasksBySprintBacklogAndStatus(Long sprintBacklogId, Status status) {
+    public List<TaskResponseDTO> findTasksBySprintBacklogAndStatus(Long sprintBacklogId, Status status) {
         if (!sprintBacklogRepository.existsById(sprintBacklogId)) {
             throw new EntityNotFoundException("SprintBacklog not found with id: " + sprintBacklogId);
         }
         if (status == null) {
             throw new IllegalArgumentException("Status filter cannot be null");
         }
-        return taskRepository.findBySprintBacklogIdAndStatus(sprintBacklogId, status);
+        return taskMapper.toResponseDTOList(
+                taskRepository.findBySprintBacklogIdAndStatus(sprintBacklogId, status));
     }
 
     @Override
-    public Task updateTaskStatus(Long id, Status status) {
+    public TaskResponseDTO updateTaskStatus(Long id, Status status) {
         if (status == null) {
             throw new IllegalArgumentException("Status cannot be null");
         }
@@ -136,7 +142,7 @@ public class TaskServiceImpl implements TaskService {
         ensureSprintNotClosed(task.getSprintBacklog());
 
         task.setStatus(status);
-        return taskRepository.save(task);
+        return taskMapper.toResponseDTO(taskRepository.save(task));
     }
 
     private Task getTaskOrThrow(Long id) {

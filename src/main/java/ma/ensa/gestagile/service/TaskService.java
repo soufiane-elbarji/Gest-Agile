@@ -1,6 +1,7 @@
 package ma.ensa.gestagile.service;
 
-import ma.ensa.gestagile.entity.Task;
+import ma.ensa.gestagile.dto.request.TaskRequestDTO;
+import ma.ensa.gestagile.dto.response.TaskResponseDTO;
 import ma.ensa.gestagile.enums.Status;
 
 import java.util.List;
@@ -8,21 +9,21 @@ import java.util.Optional;
 
 public interface TaskService {
 
-    Task createTask(Long userStoryId, Task task);
+    TaskResponseDTO createTask(Long userStoryId, TaskRequestDTO dto);
 
-    Task updateTask(Long id, Task task);
+    TaskResponseDTO updateTask(Long id, TaskRequestDTO dto);
 
     boolean deleteTask(Long id);
 
-    List<Task> findAllTasks();
+    List<TaskResponseDTO> findAllTasks();
 
-    Optional<Task> findTaskById(Long id);
+    Optional<TaskResponseDTO> findTaskById(Long id);
 
-    List<Task> findTasksByUserStory(Long userStoryId);
+    List<TaskResponseDTO> findTasksByUserStory(Long userStoryId);
 
-    List<Task> findTasksBySprintBacklog(Long sprintBacklogId);
+    List<TaskResponseDTO> findTasksBySprintBacklog(Long sprintBacklogId);
 
-    List<Task> findTasksBySprintBacklogAndStatus(Long sprintBacklogId, Status status);
+    List<TaskResponseDTO> findTasksBySprintBacklogAndStatus(Long sprintBacklogId, Status status);
 
-    Task updateTaskStatus(Long id, Status status);
+    TaskResponseDTO updateTaskStatus(Long id, Status status);
 }
