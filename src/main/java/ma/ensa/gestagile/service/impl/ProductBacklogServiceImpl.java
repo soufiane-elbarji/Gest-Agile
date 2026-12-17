@@ -4,11 +4,16 @@ import jakarta.persistence.EntityNotFoundException;
 import ma.ensa.gestagile.dao.ProductBacklogRepository;
 import ma.ensa.gestagile.dao.ProjectRepository;
 import ma.ensa.gestagile.dao.UserStoryRepository;
+import ma.ensa.gestagile.dto.request.ProductBacklogRequestDTO;
+import ma.ensa.gestagile.dto.response.ProductBacklogResponseDTO;
+import ma.ensa.gestagile.dto.response.UserStoryResponseDTO;
 import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.Project;
 import ma.ensa.gestagile.entity.UserStory;
 import ma.ensa.gestagile.enums.Priority;
 import ma.ensa.gestagile.enums.Status;
+import ma.ensa.gestagile.mapper.ProductBacklogMapper;
+import ma.ensa.gestagile.mapper.UserStoryMapper;
 import ma.ensa.gestagile.service.EpicService;
 import ma.ensa.gestagile.service.ProductBacklogService;
 import org.springframework.stereotype.Service;
@@ -26,20 +31,26 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
     private final ProjectRepository projectRepository;
     private final UserStoryRepository userStoryRepository;
     private final EpicService epicService;
+    private final ProductBacklogMapper productBacklogMapper;
+    private final UserStoryMapper userStoryMapper;
 
     public ProductBacklogServiceImpl(
             ProductBacklogRepository productBacklogRepository,
             ProjectRepository projectRepository,
             UserStoryRepository userStoryRepository,
-            EpicService epicService) {
+            EpicService epicService,
+            ProductBacklogMapper productBacklogMapper,
+            UserStoryMapper userStoryMapper) {
         this.productBacklogRepository = productBacklogRepository;
         this.projectRepository = projectRepository;
         this.userStoryRepository = userStoryRepository;
         this.epicService = epicService;
+        this.productBacklogMapper = productBacklogMapper;
+        this.userStoryMapper = userStoryMapper;
     }
 
     @Override
-    public ProductBacklog createProductBacklog(Long projectId, ProductBacklog productBacklog) {
+    public ProductBacklogResponseDTO createProductBacklog(Long projectId, ProductBacklogRequestDTO dto) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
 
@@ -47,7 +58,7 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
             throw new IllegalStateException("Project already has a ProductBacklog: " + projectId);
         }
 
-        ProductBacklog toCreate = productBacklog != null ? productBacklog : new ProductBacklog();
+        ProductBacklog toCreate = dto != null ? productBacklogMapper.toEntity(dto) : new ProductBacklog();
         if (toCreate.getName() == null || toCreate.getName().isBlank()) {
             toCreate.setName(project.getName() + " - Product Backlog");
         }
@@ -56,19 +67,21 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
 
         ProductBacklog saved = productBacklogRepository.save(toCreate);
         epicService.getOrCreateDefaultEpic(saved);
-        return saved;
+        return productBacklogMapper.toResponseDTO(saved);
     }
 
     @Override
-    public ProductBacklog updateProductBacklog(Long id, ProductBacklog productBacklog) {
+    public ProductBacklogResponseDTO updateProductBacklog(Long id, ProductBacklogRequestDTO dto) {
         ProductBacklog existing = productBacklogRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + id));
 
-        if (productBacklog.getName() == null || productBacklog.getName().isBlank()) {
+        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
             throw new IllegalArgumentException("ProductBacklog name cannot be empty");
         }
-        existing.setName(productBacklog.getName());
-        return productBacklogRepository.save(existing);
+
+        productBacklogMapper.updateEntityFromDto(dto, existing);
+        ProductBacklog saved = productBacklogRepository.save(existing);
+        return productBacklogMapper.toResponseDTO(saved);
     }
 
     @Override
@@ -87,54 +100,58 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ProductBacklog> findAllProductBacklogs() {
-        return productBacklogRepository.findAll();
+    public List<ProductBacklogResponseDTO> findAllProductBacklogs() {
+        return productBacklogMapper.toResponseDTOList(productBacklogRepository.findAll());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<ProductBacklog> findProductBacklogById(Long id) {
-        return productBacklogRepository.findById(id);
+    public Optional<ProductBacklogResponseDTO> findProductBacklogById(Long id) {
+        return productBacklogRepository.findById(id).map(productBacklogMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<ProductBacklog> findProductBacklogByProjectId(Long projectId) {
-        return productBacklogRepository.findByProjectId(projectId);
+    public Optional<ProductBacklogResponseDTO> findProductBacklogByProjectId(Long projectId) {
+        return productBacklogRepository.findByProjectId(projectId).map(productBacklogMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> getPrioritizedStories(Long backlogId) {
+    public List<UserStoryResponseDTO> getPrioritizedStories(Long backlogId) {
         ensureBacklogExists(backlogId);
-        return sortByPriority(userStoryRepository.findByProductBacklogId(backlogId));
+        List<UserStory> sorted = sortByPriority(userStoryRepository.findByProductBacklogId(backlogId));
+        return userStoryMapper.toResponseDTOList(sorted);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> getUnassignedStories(Long backlogId) {
+    public List<UserStoryResponseDTO> getUnassignedStories(Long backlogId) {
         ensureBacklogExists(backlogId);
-        return sortByPriority(userStoryRepository.findByProductBacklogIdAndSprintBacklogIsNull(backlogId));
+        List<UserStory> sorted = sortByPriority(userStoryRepository.findByProductBacklogIdAndSprintBacklogIsNull(backlogId));
+        return userStoryMapper.toResponseDTOList(sorted);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> filterStoriesByPriority(Long backlogId, Priority priority) {
+    public List<UserStoryResponseDTO> filterStoriesByPriority(Long backlogId, Priority priority) {
         ensureBacklogExists(backlogId);
         if (priority == null) {
             throw new IllegalArgumentException("Priority filter cannot be null");
         }
-        return userStoryRepository.findByProductBacklogIdAndPriority(backlogId, priority);
+        return userStoryMapper.toResponseDTOList(
+                userStoryRepository.findByProductBacklogIdAndPriority(backlogId, priority));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> filterStoriesByStatus(Long backlogId, Status status) {
+    public List<UserStoryResponseDTO> filterStoriesByStatus(Long backlogId, Status status) {
         ensureBacklogExists(backlogId);
         if (status == null) {
             throw new IllegalArgumentException("Status filter cannot be null");
         }
-        return userStoryRepository.findByProductBacklogIdAndStatus(backlogId, status);
+        return userStoryMapper.toResponseDTOList(
+                userStoryRepository.findByProductBacklogIdAndStatus(backlogId, status));
     }
 
     private void ensureBacklogExists(Long id) {

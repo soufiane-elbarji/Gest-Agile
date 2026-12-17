@@ -1,7 +1,8 @@
 package ma.ensa.gestagile.service;
 
-import ma.ensa.gestagile.entity.ProductBacklog;
-import ma.ensa.gestagile.entity.UserStory;
+import ma.ensa.gestagile.dto.request.ProductBacklogRequestDTO;
+import ma.ensa.gestagile.dto.response.ProductBacklogResponseDTO;
+import ma.ensa.gestagile.dto.response.UserStoryResponseDTO;
 import ma.ensa.gestagile.enums.Priority;
 import ma.ensa.gestagile.enums.Status;
 
@@ -9,23 +10,24 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ProductBacklogService {
-    ProductBacklog createProductBacklog(Long projectId, ProductBacklog productBacklog);
 
-    ProductBacklog updateProductBacklog(Long id, ProductBacklog productBacklog);
+    ProductBacklogResponseDTO createProductBacklog(Long projectId, ProductBacklogRequestDTO dto);
+
+    ProductBacklogResponseDTO updateProductBacklog(Long id, ProductBacklogRequestDTO dto);
 
     boolean deleteProductBacklog(Long id);
 
-    List<ProductBacklog> findAllProductBacklogs();
+    List<ProductBacklogResponseDTO> findAllProductBacklogs();
 
-    Optional<ProductBacklog> findProductBacklogById(Long id);
+    Optional<ProductBacklogResponseDTO> findProductBacklogById(Long id);
 
-    Optional<ProductBacklog> findProductBacklogByProjectId(Long projectId);
+    Optional<ProductBacklogResponseDTO> findProductBacklogByProjectId(Long projectId);
 
-    List<UserStory> getPrioritizedStories(Long backlogId);
+    List<UserStoryResponseDTO> getPrioritizedStories(Long backlogId);
 
-    List<UserStory> getUnassignedStories(Long backlogId);
+    List<UserStoryResponseDTO> getUnassignedStories(Long backlogId);
 
-    List<UserStory> filterStoriesByPriority(Long backlogId, Priority priority);
+    List<UserStoryResponseDTO> filterStoriesByPriority(Long backlogId, Priority priority);
 
-    List<UserStory> filterStoriesByStatus(Long backlogId, Status status);
+    List<UserStoryResponseDTO> filterStoriesByStatus(Long backlogId, Status status);
 }
