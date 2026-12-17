@@ -1,6 +1,7 @@
 package ma.ensa.gestagile.service;
 
-import ma.ensa.gestagile.entity.SprintBacklog;
+import ma.ensa.gestagile.dto.request.SprintBacklogRequestDTO;
+import ma.ensa.gestagile.dto.response.SprintBacklogResponseDTO;
 import ma.ensa.gestagile.enums.SprintStatus;
 
 import java.util.List;
@@ -8,21 +9,21 @@ import java.util.Optional;
 
 public interface SprintBacklogService {
 
-    SprintBacklog createSprintBacklog(Long projectId, SprintBacklog sprintBacklog);
+    SprintBacklogResponseDTO createSprintBacklog(Long projectId, SprintBacklogRequestDTO dto);
 
-    SprintBacklog updateSprintBacklog(Long id, SprintBacklog sprintBacklog);
+    SprintBacklogResponseDTO updateSprintBacklog(Long id, SprintBacklogRequestDTO dto);
 
     boolean deleteSprintBacklog(Long id);
 
-    List<SprintBacklog> findAllSprintBacklogs();
+    List<SprintBacklogResponseDTO> findAllSprintBacklogs();
 
-    Optional<SprintBacklog> findSprintBacklogById(Long id);
+    Optional<SprintBacklogResponseDTO> findSprintBacklogById(Long id);
 
-    List<SprintBacklog> findSprintBacklogsByProject(Long projectId);
+    List<SprintBacklogResponseDTO> findSprintBacklogsByProject(Long projectId);
 
-    List<SprintBacklog> findSprintBacklogsByProjectAndStatus(Long projectId, SprintStatus status);
+    List<SprintBacklogResponseDTO> findSprintBacklogsByProjectAndStatus(Long projectId, SprintStatus status);
 
-    SprintBacklog startSprint(Long id);
+    SprintBacklogResponseDTO startSprint(Long id);
 
-    SprintBacklog closeSprint(Long id);
+    SprintBacklogResponseDTO closeSprint(Long id);
 }

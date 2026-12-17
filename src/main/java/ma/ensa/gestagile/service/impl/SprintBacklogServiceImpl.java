@@ -5,12 +5,15 @@ import ma.ensa.gestagile.dao.ProjectRepository;
 import ma.ensa.gestagile.dao.SprintBacklogRepository;
 import ma.ensa.gestagile.dao.TaskRepository;
 import ma.ensa.gestagile.dao.UserStoryRepository;
+import ma.ensa.gestagile.dto.request.SprintBacklogRequestDTO;
+import ma.ensa.gestagile.dto.response.SprintBacklogResponseDTO;
 import ma.ensa.gestagile.entity.Project;
 import ma.ensa.gestagile.entity.SprintBacklog;
 import ma.ensa.gestagile.entity.Task;
 import ma.ensa.gestagile.entity.UserStory;
 import ma.ensa.gestagile.enums.SprintStatus;
 import ma.ensa.gestagile.enums.Status;
+import ma.ensa.gestagile.mapper.SprintBacklogMapper;
 import ma.ensa.gestagile.service.SprintBacklogService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,55 +30,58 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
     private final ProjectRepository projectRepository;
     private final UserStoryRepository userStoryRepository;
     private final TaskRepository taskRepository;
+    private final SprintBacklogMapper sprintBacklogMapper;
 
     public SprintBacklogServiceImpl(
             SprintBacklogRepository sprintBacklogRepository,
             ProjectRepository projectRepository,
             UserStoryRepository userStoryRepository,
-            TaskRepository taskRepository) {
+            TaskRepository taskRepository,
+            SprintBacklogMapper sprintBacklogMapper) {
         this.sprintBacklogRepository = sprintBacklogRepository;
         this.projectRepository = projectRepository;
         this.userStoryRepository = userStoryRepository;
         this.taskRepository = taskRepository;
+        this.sprintBacklogMapper = sprintBacklogMapper;
     }
 
     @Override
-    public SprintBacklog createSprintBacklog(Long projectId, SprintBacklog sprintBacklog) {
-        if (sprintBacklog == null || sprintBacklog.getName() == null || sprintBacklog.getName().isBlank()) {
+    public SprintBacklogResponseDTO createSprintBacklog(Long projectId, SprintBacklogRequestDTO dto) {
+        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
             throw new IllegalArgumentException("SprintBacklog name cannot be empty");
         }
 
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
 
-        validateDates(sprintBacklog.getStartDate(), sprintBacklog.getEndDate());
+        validateDates(dto.getStartDate(), dto.getEndDate());
 
+        SprintBacklog sprintBacklog = sprintBacklogMapper.toEntity(dto);
         sprintBacklog.setProject(project);
         sprintBacklog.setStatus(SprintStatus.PLANNED);
 
-        return sprintBacklogRepository.save(sprintBacklog);
+        SprintBacklog saved = sprintBacklogRepository.save(sprintBacklog);
+        return sprintBacklogMapper.toResponseDTO(saved);
     }
 
     @Override
-    public SprintBacklog updateSprintBacklog(Long id, SprintBacklog sprintBacklog) {
+    public SprintBacklogResponseDTO updateSprintBacklog(Long id, SprintBacklogRequestDTO dto) {
         SprintBacklog existing = getSprintOrThrow(id);
 
         if (existing.getStatus() == SprintStatus.CLOSED) {
             throw new IllegalStateException("Cannot modify a closed Sprint");
         }
-
-        if (sprintBacklog.getName() != null && !sprintBacklog.getName().isBlank()) {
-            existing.setName(sprintBacklog.getName());
+        if (dto.getName() != null && dto.getName().isBlank()) {
+            throw new IllegalArgumentException("SprintBacklog name cannot be blank");
         }
 
-        LocalDate newStart = sprintBacklog.getStartDate() != null ? sprintBacklog.getStartDate() : existing.getStartDate();
-        LocalDate newEnd = sprintBacklog.getEndDate() != null ? sprintBacklog.getEndDate() : existing.getEndDate();
+        LocalDate newStart = dto.getStartDate() != null ? dto.getStartDate() : existing.getStartDate();
+        LocalDate newEnd = dto.getEndDate() != null ? dto.getEndDate() : existing.getEndDate();
         validateDates(newStart, newEnd);
 
-        existing.setStartDate(newStart);
-        existing.setEndDate(newEnd);
-
-        return sprintBacklogRepository.save(existing);
+        sprintBacklogMapper.updateEntityFromDto(dto, existing);
+        SprintBacklog saved = sprintBacklogRepository.save(existing);
+        return sprintBacklogMapper.toResponseDTO(saved);
     }
 
     @Override
@@ -104,39 +110,40 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<SprintBacklog> findAllSprintBacklogs() {
-        return sprintBacklogRepository.findAll();
+    public List<SprintBacklogResponseDTO> findAllSprintBacklogs() {
+        return sprintBacklogMapper.toResponseDTOList(sprintBacklogRepository.findAll());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<SprintBacklog> findSprintBacklogById(Long id) {
-        return sprintBacklogRepository.findById(id);
+    public Optional<SprintBacklogResponseDTO> findSprintBacklogById(Long id) {
+        return sprintBacklogRepository.findById(id).map(sprintBacklogMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<SprintBacklog> findSprintBacklogsByProject(Long projectId) {
+    public List<SprintBacklogResponseDTO> findSprintBacklogsByProject(Long projectId) {
         if (!projectRepository.existsById(projectId)) {
             throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
-        return sprintBacklogRepository.findByProjectId(projectId);
+        return sprintBacklogMapper.toResponseDTOList(sprintBacklogRepository.findByProjectId(projectId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<SprintBacklog> findSprintBacklogsByProjectAndStatus(Long projectId, SprintStatus status) {
+    public List<SprintBacklogResponseDTO> findSprintBacklogsByProjectAndStatus(Long projectId, SprintStatus status) {
         if (!projectRepository.existsById(projectId)) {
             throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
         if (status == null) {
             throw new IllegalArgumentException("SprintStatus filter cannot be null");
         }
-        return sprintBacklogRepository.findByProjectIdAndStatus(projectId, status);
+        return sprintBacklogMapper.toResponseDTOList(
+                sprintBacklogRepository.findByProjectIdAndStatus(projectId, status));
     }
 
     @Override
-    public SprintBacklog startSprint(Long id) {
+    public SprintBacklogResponseDTO startSprint(Long id) {
         SprintBacklog sprint = getSprintOrThrow(id);
 
         if (sprint.getStatus() != SprintStatus.PLANNED) {
@@ -154,11 +161,11 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
         validateDates(sprint.getStartDate(), sprint.getEndDate());
 
         sprint.setStatus(SprintStatus.ACTIVE);
-        return sprintBacklogRepository.save(sprint);
+        return sprintBacklogMapper.toResponseDTO(sprintBacklogRepository.save(sprint));
     }
 
     @Override
-    public SprintBacklog closeSprint(Long id) {
+    public SprintBacklogResponseDTO closeSprint(Long id) {
         SprintBacklog sprint = getSprintOrThrow(id);
 
         if (sprint.getStatus() != SprintStatus.ACTIVE) {
@@ -169,7 +176,6 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
             sprint.setEndDate(LocalDate.now());
         }
 
-        // Return unfinished stories back to the Product Backlog; keep DONE stories in the closed sprint history
         List<UserStory> sprintStories = userStoryRepository.findBySprintBacklogId(id);
         for (UserStory story : sprintStories) {
             if (story.getStatus() != Status.DONE) {
@@ -182,7 +188,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
         userStoryRepository.saveAll(sprintStories);
 
         sprint.setStatus(SprintStatus.CLOSED);
-        return sprintBacklogRepository.save(sprint);
+        return sprintBacklogMapper.toResponseDTO(sprintBacklogRepository.save(sprint));
     }
 
     private SprintBacklog getSprintOrThrow(Long id) {
