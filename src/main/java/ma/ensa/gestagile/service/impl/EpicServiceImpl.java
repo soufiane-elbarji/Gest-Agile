@@ -4,9 +4,12 @@ import jakarta.persistence.EntityNotFoundException;
 import ma.ensa.gestagile.dao.EpicRepository;
 import ma.ensa.gestagile.dao.ProductBacklogRepository;
 import ma.ensa.gestagile.dao.UserStoryRepository;
+import ma.ensa.gestagile.dto.request.EpicRequestDTO;
+import ma.ensa.gestagile.dto.response.EpicResponseDTO;
 import ma.ensa.gestagile.entity.Epic;
 import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.UserStory;
+import ma.ensa.gestagile.mapper.EpicMapper;
 import ma.ensa.gestagile.service.EpicService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,35 +24,51 @@ public class EpicServiceImpl implements EpicService {
     private final EpicRepository epicRepository;
     private final ProductBacklogRepository productBacklogRepository;
     private final UserStoryRepository userStoryRepository;
+    private final EpicMapper epicMapper;
 
     public EpicServiceImpl(
             EpicRepository epicRepository,
             ProductBacklogRepository productBacklogRepository,
-            UserStoryRepository userStoryRepository) {
+            UserStoryRepository userStoryRepository,
+            EpicMapper epicMapper) {
         this.epicRepository = epicRepository;
         this.productBacklogRepository = productBacklogRepository;
         this.userStoryRepository = userStoryRepository;
+        this.epicMapper = epicMapper;
     }
 
     @Override
-    public Epic createEpic(Epic epic) {
-        ProductBacklog backlog = productBacklogRepository.findById(epic.getProductBacklog().getId())
-                .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found"));
+    public EpicResponseDTO createEpic(Long productBacklogId, EpicRequestDTO dto) {
+        if (dto == null || dto.getTitle() == null || dto.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Epic title cannot be empty");
+        }
+
+        ProductBacklog backlog = productBacklogRepository.findById(productBacklogId)
+                .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId));
+
+        Epic epic = epicMapper.toEntity(dto);
         epic.setProductBacklog(backlog);
         epic.setDefaultEpic(false);
-        return epicRepository.save(epic);
+
+        Epic saved = epicRepository.save(epic);
+        return epicMapper.toResponseDTO(saved);
     }
 
     @Override
-    public Epic updateEpic(Long id, Epic epic) {
+    public EpicResponseDTO updateEpic(Long id, EpicRequestDTO dto) {
         Epic existing = epicRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Epic not found with id: " + id));
+
         if (existing.isDefaultEpic()) {
             throw new IllegalStateException("Cannot modify the default common epic");
         }
-        existing.setTitle(epic.getTitle());
-        existing.setDescription(epic.getDescription());
-        return epicRepository.save(existing);
+        if (dto.getTitle() != null && dto.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Epic title cannot be blank");
+        }
+
+        epicMapper.updateEntityFromDto(dto, existing);
+        Epic saved = epicRepository.save(existing);
+        return epicMapper.toResponseDTO(saved);
     }
 
     @Override
@@ -75,20 +94,23 @@ public class EpicServiceImpl implements EpicService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Epic> findAllEpics() {
-        return epicRepository.findAll();
+    public List<EpicResponseDTO> findAllEpics() {
+        return epicMapper.toResponseDTOList(epicRepository.findAll());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Epic> findEpicsByProductBacklog(Long productBacklogId) {
-        return epicRepository.findByProductBacklogId(productBacklogId);
+    public List<EpicResponseDTO> findEpicsByProductBacklog(Long productBacklogId) {
+        if (!productBacklogRepository.existsById(productBacklogId)) {
+            throw new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId);
+        }
+        return epicMapper.toResponseDTOList(epicRepository.findByProductBacklogId(productBacklogId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<Epic> findEpicById(Long id) {
-        return epicRepository.findById(id);
+    public Optional<EpicResponseDTO> findEpicById(Long id) {
+        return epicRepository.findById(id).map(epicMapper::toResponseDTO);
     }
 
     @Override
