@@ -1,6 +1,7 @@
 package ma.ensa.gestagile.service;
 
-import ma.ensa.gestagile.entity.UserStory;
+import ma.ensa.gestagile.dto.request.UserStoryRequestDTO;
+import ma.ensa.gestagile.dto.response.UserStoryResponseDTO;
 import ma.ensa.gestagile.enums.Priority;
 import ma.ensa.gestagile.enums.Status;
 
@@ -9,29 +10,29 @@ import java.util.Optional;
 
 public interface UserStoryService {
 
-    UserStory createUserStory(Long productBacklogId, UserStory userStory);
+    UserStoryResponseDTO createUserStory(Long productBacklogId, UserStoryRequestDTO dto);
 
-    UserStory updateUserStory(Long id, UserStory userStory);
+    UserStoryResponseDTO updateUserStory(Long id, UserStoryRequestDTO dto);
 
     boolean deleteUserStory(Long id);
 
-    List<UserStory> findAllUserStories();
+    List<UserStoryResponseDTO> findAllUserStories();
 
-    Optional<UserStory> findUserStoryById(Long id);
+    Optional<UserStoryResponseDTO> findUserStoryById(Long id);
 
-    List<UserStory> findUserStoriesByProductBacklog(Long productBacklogId);
+    List<UserStoryResponseDTO> findUserStoriesByProductBacklog(Long productBacklogId);
 
-    List<UserStory> findUserStoriesByEpic(Long epicId);
+    List<UserStoryResponseDTO> findUserStoriesByEpic(Long epicId);
 
-    List<UserStory> findUserStoriesBySprintBacklog(Long sprintBacklogId);
+    List<UserStoryResponseDTO> findUserStoriesBySprintBacklog(Long sprintBacklogId);
 
-    UserStory updateStatus(Long id, Status status);
+    UserStoryResponseDTO updateStatus(Long id, Status status);
 
-    UserStory updatePriority(Long id, Priority priority);
+    UserStoryResponseDTO updatePriority(Long id, Priority priority);
 
-    UserStory assignToEpic(Long userStoryId, Long epicId);
+    UserStoryResponseDTO assignToEpic(Long userStoryId, Long epicId);
 
-    UserStory assignToSprint(Long userStoryId, Long sprintBacklogId);
+    UserStoryResponseDTO assignToSprint(Long userStoryId, Long sprintBacklogId);
 
-    UserStory removeFromSprint(Long userStoryId);
+    UserStoryResponseDTO removeFromSprint(Long userStoryId);
 }

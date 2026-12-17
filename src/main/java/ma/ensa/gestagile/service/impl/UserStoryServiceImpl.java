@@ -5,6 +5,8 @@ import ma.ensa.gestagile.dao.EpicRepository;
 import ma.ensa.gestagile.dao.ProductBacklogRepository;
 import ma.ensa.gestagile.dao.SprintBacklogRepository;
 import ma.ensa.gestagile.dao.UserStoryRepository;
+import ma.ensa.gestagile.dto.request.UserStoryRequestDTO;
+import ma.ensa.gestagile.dto.response.UserStoryResponseDTO;
 import ma.ensa.gestagile.entity.Epic;
 import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.SprintBacklog;
@@ -12,6 +14,7 @@ import ma.ensa.gestagile.entity.UserStory;
 import ma.ensa.gestagile.enums.Priority;
 import ma.ensa.gestagile.enums.SprintStatus;
 import ma.ensa.gestagile.enums.Status;
+import ma.ensa.gestagile.mapper.UserStoryMapper;
 import ma.ensa.gestagile.service.EpicService;
 import ma.ensa.gestagile.service.UserStoryService;
 import org.springframework.stereotype.Service;
@@ -29,29 +32,33 @@ public class UserStoryServiceImpl implements UserStoryService {
     private final EpicRepository epicRepository;
     private final SprintBacklogRepository sprintBacklogRepository;
     private final EpicService epicService;
+    private final UserStoryMapper userStoryMapper;
 
     public UserStoryServiceImpl(
             UserStoryRepository userStoryRepository,
             ProductBacklogRepository productBacklogRepository,
             EpicRepository epicRepository,
             SprintBacklogRepository sprintBacklogRepository,
-            EpicService epicService) {
+            EpicService epicService,
+            UserStoryMapper userStoryMapper) {
         this.userStoryRepository = userStoryRepository;
         this.productBacklogRepository = productBacklogRepository;
         this.epicRepository = epicRepository;
         this.sprintBacklogRepository = sprintBacklogRepository;
         this.epicService = epicService;
+        this.userStoryMapper = userStoryMapper;
     }
 
     @Override
-    public UserStory createUserStory(Long productBacklogId, UserStory userStory) {
-        if (userStory == null || userStory.getTitle() == null || userStory.getTitle().isBlank()) {
+    public UserStoryResponseDTO createUserStory(Long productBacklogId, UserStoryRequestDTO dto) {
+        if (dto == null || dto.getTitle() == null || dto.getTitle().isBlank()) {
             throw new IllegalArgumentException("UserStory title cannot be empty");
         }
 
         ProductBacklog backlog = productBacklogRepository.findById(productBacklogId)
                 .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId));
 
+        UserStory userStory = userStoryMapper.toEntity(dto);
         userStory.setProductBacklog(backlog);
 
         if (userStory.getStatus() == null) {
@@ -61,42 +68,53 @@ public class UserStoryServiceImpl implements UserStoryService {
             userStory.setPriority(Priority.SHOULD_HAVE);
         }
 
-        if (userStory.getEpic() != null && userStory.getEpic().getId() != null) {
-            Epic epic = getEpicOrThrow(userStory.getEpic().getId());
+        if (dto.getEpicId() != null) {
+            Epic epic = getEpicOrThrow(dto.getEpicId());
             validateSameBacklog(backlog, epic);
             userStory.setEpic(epic);
         } else {
             userStory.setEpic(epicService.getOrCreateDefaultEpic(backlog));
         }
 
-        if (userStory.getSprintBacklog() != null && userStory.getSprintBacklog().getId() != null) {
-            SprintBacklog sprint = getSprintOrThrow(userStory.getSprintBacklog().getId());
+        if (dto.getSprintBacklogId() != null) {
+            SprintBacklog sprint = getSprintOrThrow(dto.getSprintBacklogId());
             validateSprintAssignment(backlog, sprint);
             userStory.setSprintBacklog(sprint);
         } else {
             userStory.setSprintBacklog(null);
         }
 
-        return userStoryRepository.save(userStory);
+        UserStory saved = userStoryRepository.save(userStory);
+        return userStoryMapper.toResponseDTO(saved);
     }
 
     @Override
-    public UserStory updateUserStory(Long id, UserStory userStory) {
+    public UserStoryResponseDTO updateUserStory(Long id, UserStoryRequestDTO dto) {
         UserStory existing = getUserStoryOrThrow(id);
 
-        if (userStory.getTitle() != null && !userStory.getTitle().isBlank()) {
-            existing.setTitle(userStory.getTitle());
-        }
-        existing.setDescription(userStory.getDescription());
-
-        if (userStory.getPriority() != null) {
-            existing.setPriority(userStory.getPriority());
-        }
-        if (userStory.getStatus() != null) {
-            existing.setStatus(userStory.getStatus());
+        if (dto.getTitle() != null && dto.getTitle().isBlank()) {
+            throw new IllegalArgumentException("UserStory title cannot be blank");
         }
 
-        return userStoryRepository.save(existing);
+        userStoryMapper.updateEntityFromDto(dto, existing);
+
+        if (dto.getEpicId() != null) {
+            Epic epic = getEpicOrThrow(dto.getEpicId());
+            validateSameBacklog(existing.getProductBacklog(), epic);
+            existing.setEpic(epic);
+        }
+
+        if (dto.getSprintBacklogId() != null) {
+            SprintBacklog sprint = getSprintOrThrow(dto.getSprintBacklogId());
+            validateSprintAssignment(existing.getProductBacklog(), sprint);
+            existing.setSprintBacklog(sprint);
+            if (existing.getTasks() != null) {
+                existing.getTasks().forEach(task -> task.setSprintBacklog(sprint));
+            }
+        }
+
+        UserStory saved = userStoryRepository.save(existing);
+        return userStoryMapper.toResponseDTO(saved);
     }
 
     @Override
@@ -110,75 +128,75 @@ public class UserStoryServiceImpl implements UserStoryService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> findAllUserStories() {
-        return userStoryRepository.findAll();
+    public List<UserStoryResponseDTO> findAllUserStories() {
+        return userStoryMapper.toResponseDTOList(userStoryRepository.findAll());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<UserStory> findUserStoryById(Long id) {
-        return userStoryRepository.findById(id);
+    public Optional<UserStoryResponseDTO> findUserStoryById(Long id) {
+        return userStoryRepository.findById(id).map(userStoryMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> findUserStoriesByProductBacklog(Long productBacklogId) {
+    public List<UserStoryResponseDTO> findUserStoriesByProductBacklog(Long productBacklogId) {
         if (!productBacklogRepository.existsById(productBacklogId)) {
             throw new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId);
         }
-        return userStoryRepository.findByProductBacklogId(productBacklogId);
+        return userStoryMapper.toResponseDTOList(userStoryRepository.findByProductBacklogId(productBacklogId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> findUserStoriesByEpic(Long epicId) {
+    public List<UserStoryResponseDTO> findUserStoriesByEpic(Long epicId) {
         if (!epicRepository.existsById(epicId)) {
             throw new EntityNotFoundException("Epic not found with id: " + epicId);
         }
-        return userStoryRepository.findByEpicId(epicId);
+        return userStoryMapper.toResponseDTOList(userStoryRepository.findByEpicId(epicId));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UserStory> findUserStoriesBySprintBacklog(Long sprintBacklogId) {
+    public List<UserStoryResponseDTO> findUserStoriesBySprintBacklog(Long sprintBacklogId) {
         if (!sprintBacklogRepository.existsById(sprintBacklogId)) {
             throw new EntityNotFoundException("SprintBacklog not found with id: " + sprintBacklogId);
         }
-        return userStoryRepository.findBySprintBacklogId(sprintBacklogId);
+        return userStoryMapper.toResponseDTOList(userStoryRepository.findBySprintBacklogId(sprintBacklogId));
     }
 
     @Override
-    public UserStory updateStatus(Long id, Status status) {
+    public UserStoryResponseDTO updateStatus(Long id, Status status) {
         if (status == null) {
             throw new IllegalArgumentException("Status cannot be null");
         }
         UserStory story = getUserStoryOrThrow(id);
         story.setStatus(status);
-        return userStoryRepository.save(story);
+        return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
 
     @Override
-    public UserStory updatePriority(Long id, Priority priority) {
+    public UserStoryResponseDTO updatePriority(Long id, Priority priority) {
         if (priority == null) {
             throw new IllegalArgumentException("Priority cannot be null");
         }
         UserStory story = getUserStoryOrThrow(id);
         story.setPriority(priority);
-        return userStoryRepository.save(story);
+        return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
 
     @Override
-    public UserStory assignToEpic(Long userStoryId, Long epicId) {
+    public UserStoryResponseDTO assignToEpic(Long userStoryId, Long epicId) {
         UserStory story = getUserStoryOrThrow(userStoryId);
         Epic epic = getEpicOrThrow(epicId);
 
         validateSameBacklog(story.getProductBacklog(), epic);
         story.setEpic(epic);
-        return userStoryRepository.save(story);
+        return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
 
     @Override
-    public UserStory assignToSprint(Long userStoryId, Long sprintBacklogId) {
+    public UserStoryResponseDTO assignToSprint(Long userStoryId, Long sprintBacklogId) {
         UserStory story = getUserStoryOrThrow(userStoryId);
         SprintBacklog sprint = getSprintOrThrow(sprintBacklogId);
 
@@ -189,11 +207,11 @@ public class UserStoryServiceImpl implements UserStoryService {
             story.getTasks().forEach(task -> task.setSprintBacklog(sprint));
         }
 
-        return userStoryRepository.save(story);
+        return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
 
     @Override
-    public UserStory removeFromSprint(Long userStoryId) {
+    public UserStoryResponseDTO removeFromSprint(Long userStoryId) {
         UserStory story = getUserStoryOrThrow(userStoryId);
 
         if (story.getSprintBacklog() != null && story.getSprintBacklog().getStatus() == SprintStatus.CLOSED) {
@@ -205,7 +223,7 @@ public class UserStoryServiceImpl implements UserStoryService {
             story.getTasks().forEach(task -> task.setSprintBacklog(null));
         }
 
-        return userStoryRepository.save(story);
+        return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
 
     private UserStory getUserStoryOrThrow(Long id) {
