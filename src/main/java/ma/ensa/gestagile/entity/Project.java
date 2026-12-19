@@ -1,6 +1,5 @@
 package ma.ensa.gestagile.entity;
 
-
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -29,8 +28,6 @@ public class Project {
     @OneToOne(mappedBy = "project", cascade = CascadeType.ALL)
     private ProductBacklog productBacklog;
 
-    @ManyToMany
-    private Set<User> members;
+    @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, orphanRemoval = true)
+    private Set<ProjectMember> members;
 }
-
-

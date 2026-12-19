@@ -7,7 +7,7 @@ import org.mapstruct.*;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring", uses = {UserMapper.class})
+@Mapper(componentModel = "spring", uses = {ProjectMemberMapper.class})
 public interface ProjectMapper {
 
     @Mapping(target = "id", ignore = true)

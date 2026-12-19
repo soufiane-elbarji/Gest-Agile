@@ -17,5 +17,5 @@ public class ProjectResponseDTO {
     private String description;
     private LocalDate startDate;
     private Long productBacklogId;
-    private Set<UserResponseDTO> members;
+    private Set<ProjectMemberResponseDTO> members;
 }

@@ -1,14 +1,20 @@
 package ma.ensa.gestagile.service.impl;
 
 import jakarta.persistence.EntityNotFoundException;
+import ma.ensa.gestagile.dao.ProjectMemberRepository;
 import ma.ensa.gestagile.dao.ProjectRepository;
 import ma.ensa.gestagile.dao.UserRepository;
+import ma.ensa.gestagile.dto.request.ProjectMemberRequestDTO;
 import ma.ensa.gestagile.dto.request.ProjectRequestDTO;
+import ma.ensa.gestagile.dto.response.ProjectMemberResponseDTO;
 import ma.ensa.gestagile.dto.response.ProjectResponseDTO;
 import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.Project;
+import ma.ensa.gestagile.entity.ProjectMember;
 import ma.ensa.gestagile.entity.User;
+import ma.ensa.gestagile.enums.Role;
 import ma.ensa.gestagile.mapper.ProjectMapper;
+import ma.ensa.gestagile.mapper.ProjectMemberMapper;
 import ma.ensa.gestagile.service.EpicService;
 import ma.ensa.gestagile.service.ProjectService;
 import org.springframework.stereotype.Service;
@@ -24,19 +30,25 @@ import java.util.Optional;
 public class ProjectServiceImpl implements ProjectService {
 
     private final ProjectRepository projectRepository;
+    private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
     private final EpicService epicService;
     private final ProjectMapper projectMapper;
+    private final ProjectMemberMapper projectMemberMapper;
 
     public ProjectServiceImpl(
             ProjectRepository projectRepository,
+            ProjectMemberRepository projectMemberRepository,
             UserRepository userRepository,
             EpicService epicService,
-            ProjectMapper projectMapper) {
+            ProjectMapper projectMapper,
+            ProjectMemberMapper projectMemberMapper) {
         this.projectRepository = projectRepository;
+        this.projectMemberRepository = projectMemberRepository;
         this.userRepository = userRepository;
         this.epicService = epicService;
         this.projectMapper = projectMapper;
+        this.projectMemberMapper = projectMemberMapper;
     }
 
     @Override
@@ -100,23 +112,62 @@ public class ProjectServiceImpl implements ProjectService {
     @Override
     @Transactional(readOnly = true)
     public List<ProjectResponseDTO> findProjectsByMemberId(Long userId) {
-        return projectMapper.toResponseDTOList(projectRepository.findByMembersId(userId));
+        return projectMapper.toResponseDTOList(projectRepository.findByMembersUserId(userId));
     }
 
     @Override
-    public ProjectResponseDTO addMemberToProject(Long projectId, Long userId) {
+    @Transactional(readOnly = true)
+    public List<ProjectMemberResponseDTO> findProjectMembers(Long projectId) {
+        if (!projectRepository.existsById(projectId)) {
+            throw new EntityNotFoundException("Project not found with id: " + projectId);
+        }
+        return projectMemberMapper.toResponseDTOList(projectMemberRepository.findByProjectId(projectId));
+    }
+
+    @Override
+    public ProjectResponseDTO addMemberToProject(Long projectId, ProjectMemberRequestDTO dto) {
+        if (dto == null || dto.getUserId() == null || dto.getRole() == null) {
+            throw new IllegalArgumentException("userId and role are required to add a project member");
+        }
+
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + userId));
+        User user = userRepository.findById(dto.getUserId())
+                .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + dto.getUserId()));
+
+        if (projectMemberRepository.existsByProjectIdAndUserId(projectId, dto.getUserId())) {
+            throw new IllegalStateException(
+                    "User " + dto.getUserId() + " already has a role in project " + projectId);
+        }
+
+        ProjectMember membership = new ProjectMember();
+        membership.setProject(project);
+        membership.setUser(user);
+        membership.setRole(dto.getRole());
 
         if (project.getMembers() == null) {
             project.setMembers(new HashSet<>());
         }
-        project.getMembers().add(user);
+        project.getMembers().add(membership);
 
         Project saved = projectRepository.save(project);
         return projectMapper.toResponseDTO(saved);
+    }
+
+    @Override
+    public ProjectResponseDTO updateMemberRole(Long projectId, Long userId, Role newRole) {
+        if (newRole == null) {
+            throw new IllegalArgumentException("New role cannot be null");
+        }
+
+        ProjectMember membership = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "User " + userId + " is not a member of project " + projectId));
+
+        membership.setRole(newRole);
+        projectMemberRepository.save(membership);
+
+        return projectMapper.toResponseDTO(membership.getProject());
     }
 
     @Override
@@ -125,7 +176,8 @@ public class ProjectServiceImpl implements ProjectService {
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
 
         if (project.getMembers() != null) {
-            project.getMembers().removeIf(member -> member.getId().equals(userId));
+            project.getMembers().removeIf(member ->
+                    member.getUser() != null && member.getUser().getId().equals(userId));
         }
 
         Project saved = projectRepository.save(project);
