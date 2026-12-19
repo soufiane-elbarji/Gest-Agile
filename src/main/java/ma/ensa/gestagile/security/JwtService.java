@@ -4,7 +4,6 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
@@ -20,26 +19,30 @@ public class JwtService {
     @Value("${jwt.expiration}")
     private long jwtExpirationMs;
 
-    public String generateToken(String email) {
+    public String generateToken(Long userId) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpirationMs);
 
         return Jwts.builder()
-                .subject(email)
+                .subject(userId.toString())
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(getSigningKey())
                 .compact();
     }
 
-    public String extractEmail(String token) {
-        return extractClaims(token).getSubject();
+    public String generateToken(CustomUserDetails userDetails) {
+        return generateToken(userDetails.getId());
     }
 
-    public boolean isTokenValid(String token, UserDetails userDetails) {
+    public Long extractUserId(String token) {
+        return Long.parseLong(extractClaims(token).getSubject());
+    }
+
+    public boolean isTokenValid(String token, CustomUserDetails userDetails) {
         Claims claims = extractClaims(token);
-        String email = claims.getSubject();
-        return email.equals(userDetails.getUsername()) && !claims.getExpiration().before(new Date());
+        Long tokenUserId = Long.parseLong(claims.getSubject());
+        return tokenUserId.equals(userDetails.getId()) && !claims.getExpiration().before(new Date());
     }
 
     private Claims extractClaims(String token) {
