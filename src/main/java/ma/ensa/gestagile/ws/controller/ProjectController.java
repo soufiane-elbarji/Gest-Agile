@@ -111,10 +111,11 @@ public class ProjectController {
     }
 
     @DeleteMapping("/{projectId}/members/{userId}")
-    public ResponseEntity<ProjectResponseDTO> removeMemberFromProject(
+    public ResponseEntity<Void> removeMemberFromProject(
             @PathVariable Long projectId,
             @PathVariable Long userId) {
-        return ResponseEntity.ok(projectService.removeMemberFromProject(projectId, userId));
+        projectService.removeMemberFromProject(projectId, userId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{projectId}/product-backlog")

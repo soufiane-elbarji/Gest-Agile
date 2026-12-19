@@ -29,5 +29,5 @@ public interface ProjectService {
 
     ProjectResponseDTO updateMemberRole(Long projectId, Long userId, Role newRole);
 
-    ProjectResponseDTO removeMemberFromProject(Long projectId, Long userId);
+    void removeMemberFromProject(Long projectId, Long userId);
 }

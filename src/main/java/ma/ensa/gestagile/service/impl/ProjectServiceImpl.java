@@ -171,16 +171,24 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
-    public ProjectResponseDTO removeMemberFromProject(Long projectId, Long userId) {
-        Project project = projectRepository.findById(projectId)
-                .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
-
-        if (project.getMembers() != null) {
-            project.getMembers().removeIf(member ->
-                    member.getUser() != null && member.getUser().getId().equals(userId));
+    public void removeMemberFromProject(Long projectId, Long userId) {
+        if (!projectRepository.existsById(projectId)) {
+            throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
 
-        Project saved = projectRepository.save(project);
-        return projectMapper.toResponseDTO(saved);
+        ProjectMember membership = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
+                .orElseThrow(() -> new EntityNotFoundException(
+                        "User " + userId + " is not a member of project " + projectId));
+
+        if (membership.getRole() == Role.SCRUM_MASTER
+                && projectMemberRepository.findByProjectIdAndRole(projectId, Role.SCRUM_MASTER).size() <= 1) {
+            throw new IllegalStateException(
+                    "Cannot remove the only Scrum Master of project " + projectId + "; assign another Scrum Master first");
+        }
+
+        if (membership.getProject() != null && membership.getProject().getMembers() != null) {
+            membership.getProject().getMembers().remove(membership);
+        }
+        projectMemberRepository.delete(membership);
     }
 }
