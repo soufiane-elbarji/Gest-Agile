@@ -3,7 +3,6 @@ package ma.ensa.gestagile.dto.request;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
 import lombok.*;
-import ma.ensa.gestagile.enums.Role;
 
 @Getter
 @Setter
@@ -19,6 +18,4 @@ public class UserUpdateDTO {
 
     @Size(min = 8, message = "Le mot de passe doit contenir au moins 8 caractères")
     private String password;
-
-    private Role role;
 }

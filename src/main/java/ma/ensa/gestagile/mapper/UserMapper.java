@@ -12,6 +12,7 @@ import java.util.List;
 public interface UserMapper {
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "memberships", ignore = true)
     User toEntity(UserCreateDTO dto);
 
     UserResponseDTO toResponseDTO(User user);
@@ -21,5 +22,6 @@ public interface UserMapper {
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "password", ignore = true)
+    @Mapping(target = "memberships", ignore = true)
     void updateEntityFromDto(UserUpdateDTO dto, @MappingTarget User user);
 }
