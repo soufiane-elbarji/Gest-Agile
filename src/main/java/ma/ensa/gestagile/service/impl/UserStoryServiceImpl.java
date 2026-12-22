@@ -12,9 +12,11 @@ import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.SprintBacklog;
 import ma.ensa.gestagile.entity.UserStory;
 import ma.ensa.gestagile.enums.Priority;
+import ma.ensa.gestagile.enums.Role;
 import ma.ensa.gestagile.enums.SprintStatus;
 import ma.ensa.gestagile.enums.Status;
 import ma.ensa.gestagile.mapper.UserStoryMapper;
+import ma.ensa.gestagile.security.ProjectAuthorizationService;
 import ma.ensa.gestagile.service.EpicService;
 import ma.ensa.gestagile.service.UserStoryService;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,7 @@ public class UserStoryServiceImpl implements UserStoryService {
     private final SprintBacklogRepository sprintBacklogRepository;
     private final EpicService epicService;
     private final UserStoryMapper userStoryMapper;
+    private final ProjectAuthorizationService authorizationService;
 
     public UserStoryServiceImpl(
             UserStoryRepository userStoryRepository,
@@ -40,13 +43,15 @@ public class UserStoryServiceImpl implements UserStoryService {
             EpicRepository epicRepository,
             SprintBacklogRepository sprintBacklogRepository,
             EpicService epicService,
-            UserStoryMapper userStoryMapper) {
+            UserStoryMapper userStoryMapper,
+            ProjectAuthorizationService authorizationService) {
         this.userStoryRepository = userStoryRepository;
         this.productBacklogRepository = productBacklogRepository;
         this.epicRepository = epicRepository;
         this.sprintBacklogRepository = sprintBacklogRepository;
         this.epicService = epicService;
         this.userStoryMapper = userStoryMapper;
+        this.authorizationService = authorizationService;
     }
 
     @Override
@@ -57,6 +62,7 @@ public class UserStoryServiceImpl implements UserStoryService {
 
         ProductBacklog backlog = productBacklogRepository.findById(productBacklogId)
                 .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId));
+        authorizationService.checkRole(backlog.getProject().getId(), Role.PRODUCT_OWNER);
 
         UserStory userStory = userStoryMapper.toEntity(dto);
         userStory.setProductBacklog(backlog);
@@ -91,6 +97,7 @@ public class UserStoryServiceImpl implements UserStoryService {
     @Override
     public UserStoryResponseDTO updateUserStory(Long id, UserStoryRequestDTO dto) {
         UserStory existing = getUserStoryOrThrow(id);
+        authorizationService.checkRole(getProjectId(existing), Role.PRODUCT_OWNER);
 
         if (dto.getTitle() != null && dto.getTitle().isBlank()) {
             throw new IllegalArgumentException("UserStory title cannot be blank");
@@ -119,49 +126,57 @@ public class UserStoryServiceImpl implements UserStoryService {
 
     @Override
     public boolean deleteUserStory(Long id) {
-        if (!userStoryRepository.existsById(id)) {
+        Optional<UserStory> story = userStoryRepository.findById(id);
+        if (story.isEmpty()) {
             return false;
         }
-        userStoryRepository.deleteById(id);
+        authorizationService.checkRole(getProjectId(story.get()), Role.PRODUCT_OWNER);
+        userStoryRepository.delete(story.get());
         return true;
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<UserStoryResponseDTO> findAllUserStories() {
-        return userStoryMapper.toResponseDTOList(userStoryRepository.findAll());
+        Long currentUserId = authorizationService.getCurrentUserId();
+        List<UserStory> accessible = userStoryRepository.findAll().stream()
+                .filter(s -> s.getProductBacklog() != null
+                        && s.getProductBacklog().getProject() != null
+                        && authorizationService.isMember(currentUserId, getProjectId(s)))
+                .toList();
+        return userStoryMapper.toResponseDTOList(accessible);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<UserStoryResponseDTO> findUserStoryById(Long id) {
-        return userStoryRepository.findById(id).map(userStoryMapper::toResponseDTO);
+        Optional<UserStory> story = userStoryRepository.findById(id);
+        story.ifPresent(s -> authorizationService.checkMember(getProjectId(s)));
+        return story.map(userStoryMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<UserStoryResponseDTO> findUserStoriesByProductBacklog(Long productBacklogId) {
-        if (!productBacklogRepository.existsById(productBacklogId)) {
-            throw new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId);
-        }
+        ProductBacklog backlog = productBacklogRepository.findById(productBacklogId)
+                .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId));
+        authorizationService.checkMember(backlog.getProject().getId());
         return userStoryMapper.toResponseDTOList(userStoryRepository.findByProductBacklogId(productBacklogId));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<UserStoryResponseDTO> findUserStoriesByEpic(Long epicId) {
-        if (!epicRepository.existsById(epicId)) {
-            throw new EntityNotFoundException("Epic not found with id: " + epicId);
-        }
+        Epic epic = getEpicOrThrow(epicId);
+        authorizationService.checkMember(epic.getProductBacklog().getProject().getId());
         return userStoryMapper.toResponseDTOList(userStoryRepository.findByEpicId(epicId));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<UserStoryResponseDTO> findUserStoriesBySprintBacklog(Long sprintBacklogId) {
-        if (!sprintBacklogRepository.existsById(sprintBacklogId)) {
-            throw new EntityNotFoundException("SprintBacklog not found with id: " + sprintBacklogId);
-        }
+        SprintBacklog sprint = getSprintOrThrow(sprintBacklogId);
+        authorizationService.checkMember(sprint.getProject().getId());
         return userStoryMapper.toResponseDTOList(userStoryRepository.findBySprintBacklogId(sprintBacklogId));
     }
 
@@ -171,6 +186,7 @@ public class UserStoryServiceImpl implements UserStoryService {
             throw new IllegalArgumentException("Status cannot be null");
         }
         UserStory story = getUserStoryOrThrow(id);
+        authorizationService.checkRole(getProjectId(story), Role.DEVELOPER, Role.SCRUM_MASTER);
         story.setStatus(status);
         return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
@@ -181,6 +197,7 @@ public class UserStoryServiceImpl implements UserStoryService {
             throw new IllegalArgumentException("Priority cannot be null");
         }
         UserStory story = getUserStoryOrThrow(id);
+        authorizationService.checkRole(getProjectId(story), Role.PRODUCT_OWNER);
         story.setPriority(priority);
         return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
     }
@@ -188,6 +205,7 @@ public class UserStoryServiceImpl implements UserStoryService {
     @Override
     public UserStoryResponseDTO assignToEpic(Long userStoryId, Long epicId) {
         UserStory story = getUserStoryOrThrow(userStoryId);
+        authorizationService.checkRole(getProjectId(story), Role.PRODUCT_OWNER);
         Epic epic = getEpicOrThrow(epicId);
 
         validateSameBacklog(story.getProductBacklog(), epic);
@@ -198,6 +216,7 @@ public class UserStoryServiceImpl implements UserStoryService {
     @Override
     public UserStoryResponseDTO assignToSprint(Long userStoryId, Long sprintBacklogId) {
         UserStory story = getUserStoryOrThrow(userStoryId);
+        authorizationService.checkRole(getProjectId(story), Role.SCRUM_MASTER);
         SprintBacklog sprint = getSprintOrThrow(sprintBacklogId);
 
         validateSprintAssignment(story.getProductBacklog(), sprint);
@@ -213,6 +232,7 @@ public class UserStoryServiceImpl implements UserStoryService {
     @Override
     public UserStoryResponseDTO removeFromSprint(Long userStoryId) {
         UserStory story = getUserStoryOrThrow(userStoryId);
+        authorizationService.checkRole(getProjectId(story), Role.SCRUM_MASTER);
 
         if (story.getSprintBacklog() != null && story.getSprintBacklog().getStatus() == SprintStatus.CLOSED) {
             throw new IllegalStateException("Cannot remove a UserStory from a closed Sprint");
@@ -224,6 +244,10 @@ public class UserStoryServiceImpl implements UserStoryService {
         }
 
         return userStoryMapper.toResponseDTO(userStoryRepository.save(story));
+    }
+
+    private Long getProjectId(UserStory story) {
+        return story.getProductBacklog().getProject().getId();
     }
 
     private UserStory getUserStoryOrThrow(Long id) {

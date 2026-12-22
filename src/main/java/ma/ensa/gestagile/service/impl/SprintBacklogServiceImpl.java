@@ -11,9 +11,11 @@ import ma.ensa.gestagile.entity.Project;
 import ma.ensa.gestagile.entity.SprintBacklog;
 import ma.ensa.gestagile.entity.Task;
 import ma.ensa.gestagile.entity.UserStory;
+import ma.ensa.gestagile.enums.Role;
 import ma.ensa.gestagile.enums.SprintStatus;
 import ma.ensa.gestagile.enums.Status;
 import ma.ensa.gestagile.mapper.SprintBacklogMapper;
+import ma.ensa.gestagile.security.ProjectAuthorizationService;
 import ma.ensa.gestagile.service.SprintBacklogService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,18 +33,21 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
     private final UserStoryRepository userStoryRepository;
     private final TaskRepository taskRepository;
     private final SprintBacklogMapper sprintBacklogMapper;
+    private final ProjectAuthorizationService authorizationService;
 
     public SprintBacklogServiceImpl(
             SprintBacklogRepository sprintBacklogRepository,
             ProjectRepository projectRepository,
             UserStoryRepository userStoryRepository,
             TaskRepository taskRepository,
-            SprintBacklogMapper sprintBacklogMapper) {
+            SprintBacklogMapper sprintBacklogMapper,
+            ProjectAuthorizationService authorizationService) {
         this.sprintBacklogRepository = sprintBacklogRepository;
         this.projectRepository = projectRepository;
         this.userStoryRepository = userStoryRepository;
         this.taskRepository = taskRepository;
         this.sprintBacklogMapper = sprintBacklogMapper;
+        this.authorizationService = authorizationService;
     }
 
     @Override
@@ -53,6 +58,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
 
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
+        authorizationService.checkRole(projectId, Role.SCRUM_MASTER);
 
         validateDates(dto.getStartDate(), dto.getEndDate());
 
@@ -67,6 +73,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
     @Override
     public SprintBacklogResponseDTO updateSprintBacklog(Long id, SprintBacklogRequestDTO dto) {
         SprintBacklog existing = getSprintOrThrow(id);
+        authorizationService.checkRole(existing.getProject().getId(), Role.SCRUM_MASTER);
 
         if (existing.getStatus() == SprintStatus.CLOSED) {
             throw new IllegalStateException("Cannot modify a closed Sprint");
@@ -92,6 +99,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
         }
 
         SprintBacklog sprint = sprintOpt.get();
+        authorizationService.checkRole(sprint.getProject().getId(), Role.SCRUM_MASTER);
         if (sprint.getStatus() == SprintStatus.ACTIVE) {
             throw new IllegalStateException("Cannot delete an active Sprint; close it first");
         }
@@ -111,13 +119,20 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
     @Override
     @Transactional(readOnly = true)
     public List<SprintBacklogResponseDTO> findAllSprintBacklogs() {
-        return sprintBacklogMapper.toResponseDTOList(sprintBacklogRepository.findAll());
+        Long currentUserId = authorizationService.getCurrentUserId();
+        List<SprintBacklog> accessible = sprintBacklogRepository.findAll().stream()
+                .filter(s -> s.getProject() != null
+                        && authorizationService.isMember(currentUserId, s.getProject().getId()))
+                .toList();
+        return sprintBacklogMapper.toResponseDTOList(accessible);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<SprintBacklogResponseDTO> findSprintBacklogById(Long id) {
-        return sprintBacklogRepository.findById(id).map(sprintBacklogMapper::toResponseDTO);
+        Optional<SprintBacklog> sprint = sprintBacklogRepository.findById(id);
+        sprint.ifPresent(s -> authorizationService.checkMember(s.getProject().getId()));
+        return sprint.map(sprintBacklogMapper::toResponseDTO);
     }
 
     @Override
@@ -126,6 +141,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
         if (!projectRepository.existsById(projectId)) {
             throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
+        authorizationService.checkMember(projectId);
         return sprintBacklogMapper.toResponseDTOList(sprintBacklogRepository.findByProjectId(projectId));
     }
 
@@ -135,6 +151,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
         if (!projectRepository.existsById(projectId)) {
             throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
+        authorizationService.checkMember(projectId);
         if (status == null) {
             throw new IllegalArgumentException("SprintStatus filter cannot be null");
         }
@@ -145,6 +162,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
     @Override
     public SprintBacklogResponseDTO startSprint(Long id) {
         SprintBacklog sprint = getSprintOrThrow(id);
+        authorizationService.checkRole(sprint.getProject().getId(), Role.SCRUM_MASTER);
 
         if (sprint.getStatus() != SprintStatus.PLANNED) {
             throw new IllegalStateException("Only a PLANNED Sprint can be started (current: " + sprint.getStatus() + ")");
@@ -167,6 +185,7 @@ public class SprintBacklogServiceImpl implements SprintBacklogService {
     @Override
     public SprintBacklogResponseDTO closeSprint(Long id) {
         SprintBacklog sprint = getSprintOrThrow(id);
+        authorizationService.checkRole(sprint.getProject().getId(), Role.SCRUM_MASTER);
 
         if (sprint.getStatus() != SprintStatus.ACTIVE) {
             throw new IllegalStateException("Only an ACTIVE Sprint can be closed (current: " + sprint.getStatus() + ")");

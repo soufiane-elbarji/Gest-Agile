@@ -9,7 +9,9 @@ import ma.ensa.gestagile.dto.response.EpicResponseDTO;
 import ma.ensa.gestagile.entity.Epic;
 import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.UserStory;
+import ma.ensa.gestagile.enums.Role;
 import ma.ensa.gestagile.mapper.EpicMapper;
+import ma.ensa.gestagile.security.ProjectAuthorizationService;
 import ma.ensa.gestagile.service.EpicService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,16 +27,19 @@ public class EpicServiceImpl implements EpicService {
     private final ProductBacklogRepository productBacklogRepository;
     private final UserStoryRepository userStoryRepository;
     private final EpicMapper epicMapper;
+    private final ProjectAuthorizationService authorizationService;
 
     public EpicServiceImpl(
             EpicRepository epicRepository,
             ProductBacklogRepository productBacklogRepository,
             UserStoryRepository userStoryRepository,
-            EpicMapper epicMapper) {
+            EpicMapper epicMapper,
+            ProjectAuthorizationService authorizationService) {
         this.epicRepository = epicRepository;
         this.productBacklogRepository = productBacklogRepository;
         this.userStoryRepository = userStoryRepository;
         this.epicMapper = epicMapper;
+        this.authorizationService = authorizationService;
     }
 
     @Override
@@ -45,6 +50,7 @@ public class EpicServiceImpl implements EpicService {
 
         ProductBacklog backlog = productBacklogRepository.findById(productBacklogId)
                 .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId));
+        authorizationService.checkRole(backlog.getProject().getId(), Role.PRODUCT_OWNER);
 
         Epic epic = epicMapper.toEntity(dto);
         epic.setProductBacklog(backlog);
@@ -58,6 +64,7 @@ public class EpicServiceImpl implements EpicService {
     public EpicResponseDTO updateEpic(Long id, EpicRequestDTO dto) {
         Epic existing = epicRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Epic not found with id: " + id));
+        authorizationService.checkRole(existing.getProductBacklog().getProject().getId(), Role.PRODUCT_OWNER);
 
         if (existing.isDefaultEpic()) {
             throw new IllegalStateException("Cannot modify the default common epic");
@@ -79,6 +86,7 @@ public class EpicServiceImpl implements EpicService {
         }
 
         Epic epic = epicOptional.get();
+        authorizationService.checkRole(epic.getProductBacklog().getProject().getId(), Role.PRODUCT_OWNER);
         if (epic.isDefaultEpic()) {
             throw new IllegalStateException("Cannot delete the default common epic");
         }
@@ -95,22 +103,30 @@ public class EpicServiceImpl implements EpicService {
     @Override
     @Transactional(readOnly = true)
     public List<EpicResponseDTO> findAllEpics() {
-        return epicMapper.toResponseDTOList(epicRepository.findAll());
+        Long currentUserId = authorizationService.getCurrentUserId();
+        List<Epic> accessible = epicRepository.findAll().stream()
+                .filter(e -> e.getProductBacklog() != null
+                        && e.getProductBacklog().getProject() != null
+                        && authorizationService.isMember(currentUserId, e.getProductBacklog().getProject().getId()))
+                .toList();
+        return epicMapper.toResponseDTOList(accessible);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<EpicResponseDTO> findEpicsByProductBacklog(Long productBacklogId) {
-        if (!productBacklogRepository.existsById(productBacklogId)) {
-            throw new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId);
-        }
+        ProductBacklog backlog = productBacklogRepository.findById(productBacklogId)
+                .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + productBacklogId));
+        authorizationService.checkMember(backlog.getProject().getId());
         return epicMapper.toResponseDTOList(epicRepository.findByProductBacklogId(productBacklogId));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<EpicResponseDTO> findEpicById(Long id) {
-        return epicRepository.findById(id).map(epicMapper::toResponseDTO);
+        Optional<Epic> epic = epicRepository.findById(id);
+        epic.ifPresent(e -> authorizationService.checkMember(e.getProductBacklog().getProject().getId()));
+        return epic.map(epicMapper::toResponseDTO);
     }
 
     @Override

@@ -11,9 +11,11 @@ import ma.ensa.gestagile.entity.ProductBacklog;
 import ma.ensa.gestagile.entity.Project;
 import ma.ensa.gestagile.entity.UserStory;
 import ma.ensa.gestagile.enums.Priority;
+import ma.ensa.gestagile.enums.Role;
 import ma.ensa.gestagile.enums.Status;
 import ma.ensa.gestagile.mapper.ProductBacklogMapper;
 import ma.ensa.gestagile.mapper.UserStoryMapper;
+import ma.ensa.gestagile.security.ProjectAuthorizationService;
 import ma.ensa.gestagile.service.EpicService;
 import ma.ensa.gestagile.service.ProductBacklogService;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,7 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
     private final EpicService epicService;
     private final ProductBacklogMapper productBacklogMapper;
     private final UserStoryMapper userStoryMapper;
+    private final ProjectAuthorizationService authorizationService;
 
     public ProductBacklogServiceImpl(
             ProductBacklogRepository productBacklogRepository,
@@ -40,19 +43,22 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
             UserStoryRepository userStoryRepository,
             EpicService epicService,
             ProductBacklogMapper productBacklogMapper,
-            UserStoryMapper userStoryMapper) {
+            UserStoryMapper userStoryMapper,
+            ProjectAuthorizationService authorizationService) {
         this.productBacklogRepository = productBacklogRepository;
         this.projectRepository = projectRepository;
         this.userStoryRepository = userStoryRepository;
         this.epicService = epicService;
         this.productBacklogMapper = productBacklogMapper;
         this.userStoryMapper = userStoryMapper;
+        this.authorizationService = authorizationService;
     }
 
     @Override
     public ProductBacklogResponseDTO createProductBacklog(Long projectId, ProductBacklogRequestDTO dto) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
+        authorizationService.checkRole(projectId, Role.PRODUCT_OWNER, Role.SCRUM_MASTER);
 
         if (productBacklogRepository.findByProjectId(projectId).isPresent()) {
             throw new IllegalStateException("Project already has a ProductBacklog: " + projectId);
@@ -74,6 +80,7 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
     public ProductBacklogResponseDTO updateProductBacklog(Long id, ProductBacklogRequestDTO dto) {
         ProductBacklog existing = productBacklogRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + id));
+        authorizationService.checkRole(existing.getProject().getId(), Role.PRODUCT_OWNER);
 
         if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
             throw new IllegalArgumentException("ProductBacklog name cannot be empty");
@@ -91,6 +98,7 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
             return false;
         }
         ProductBacklog backlog = existing.get();
+        authorizationService.checkRole(backlog.getProject().getId(), Role.PRODUCT_OWNER, Role.SCRUM_MASTER);
         if (backlog.getProject() != null) {
             backlog.getProject().setProductBacklog(null);
         }
@@ -101,19 +109,27 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
     @Override
     @Transactional(readOnly = true)
     public List<ProductBacklogResponseDTO> findAllProductBacklogs() {
-        return productBacklogMapper.toResponseDTOList(productBacklogRepository.findAll());
+        Long currentUserId = authorizationService.getCurrentUserId();
+        List<ProductBacklog> accessible = productBacklogRepository.findAll().stream()
+                .filter(b -> b.getProject() != null && authorizationService.isMember(currentUserId, b.getProject().getId()))
+                .toList();
+        return productBacklogMapper.toResponseDTOList(accessible);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<ProductBacklogResponseDTO> findProductBacklogById(Long id) {
-        return productBacklogRepository.findById(id).map(productBacklogMapper::toResponseDTO);
+        Optional<ProductBacklog> backlog = productBacklogRepository.findById(id);
+        backlog.ifPresent(b -> authorizationService.checkMember(b.getProject().getId()));
+        return backlog.map(productBacklogMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<ProductBacklogResponseDTO> findProductBacklogByProjectId(Long projectId) {
-        return productBacklogRepository.findByProjectId(projectId).map(productBacklogMapper::toResponseDTO);
+        Optional<ProductBacklog> backlog = productBacklogRepository.findByProjectId(projectId);
+        backlog.ifPresent(b -> authorizationService.checkMember(projectId));
+        return backlog.map(productBacklogMapper::toResponseDTO);
     }
 
     @Override
@@ -155,9 +171,9 @@ public class ProductBacklogServiceImpl implements ProductBacklogService {
     }
 
     private void ensureBacklogExists(Long id) {
-        if (!productBacklogRepository.existsById(id)) {
-            throw new EntityNotFoundException("ProductBacklog not found with id: " + id);
-        }
+        ProductBacklog backlog = productBacklogRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("ProductBacklog not found with id: " + id));
+        authorizationService.checkMember(backlog.getProject().getId());
     }
 
     private List<UserStory> sortByPriority(List<UserStory> stories) {

@@ -15,8 +15,10 @@ import ma.ensa.gestagile.entity.User;
 import ma.ensa.gestagile.enums.Role;
 import ma.ensa.gestagile.mapper.ProjectMapper;
 import ma.ensa.gestagile.mapper.ProjectMemberMapper;
+import ma.ensa.gestagile.security.ProjectAuthorizationService;
 import ma.ensa.gestagile.service.EpicService;
 import ma.ensa.gestagile.service.ProjectService;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +37,7 @@ public class ProjectServiceImpl implements ProjectService {
     private final EpicService epicService;
     private final ProjectMapper projectMapper;
     private final ProjectMemberMapper projectMemberMapper;
+    private final ProjectAuthorizationService authorizationService;
 
     public ProjectServiceImpl(
             ProjectRepository projectRepository,
@@ -42,13 +45,15 @@ public class ProjectServiceImpl implements ProjectService {
             UserRepository userRepository,
             EpicService epicService,
             ProjectMapper projectMapper,
-            ProjectMemberMapper projectMemberMapper) {
+            ProjectMemberMapper projectMemberMapper,
+            ProjectAuthorizationService authorizationService) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.userRepository = userRepository;
         this.epicService = epicService;
         this.projectMapper = projectMapper;
         this.projectMemberMapper = projectMemberMapper;
+        this.authorizationService = authorizationService;
     }
 
     @Override
@@ -62,6 +67,16 @@ public class ProjectServiceImpl implements ProjectService {
             project.setStartDate(LocalDate.now());
         }
         project.setMembers(new HashSet<>());
+        
+        Long currentUserId = authorizationService.getCurrentUserId();
+        User creator = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + currentUserId));
+
+        ProjectMember creatorMembership = new ProjectMember();
+        creatorMembership.setProject(project);
+        creatorMembership.setUser(creator);
+        creatorMembership.setRole(Role.SCRUM_MASTER);
+        project.getMembers().add(creatorMembership);
 
         ProductBacklog backlog = new ProductBacklog();
         backlog.setName(project.getName() + " - Product Backlog");
@@ -79,6 +94,8 @@ public class ProjectServiceImpl implements ProjectService {
         Project existing = projectRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + id));
 
+        authorizationService.checkRole(id, Role.SCRUM_MASTER, Role.PRODUCT_OWNER);
+
         if (dto.getName() != null && dto.getName().isBlank()) {
             throw new IllegalArgumentException("Project name cannot be blank");
         }
@@ -93,6 +110,7 @@ public class ProjectServiceImpl implements ProjectService {
         if (!projectRepository.existsById(id)) {
             return false;
         }
+        authorizationService.checkRole(id, Role.SCRUM_MASTER);
         projectRepository.deleteById(id);
         return true;
     }
@@ -100,18 +118,25 @@ public class ProjectServiceImpl implements ProjectService {
     @Override
     @Transactional(readOnly = true)
     public List<ProjectResponseDTO> findAllProjects() {
-        return projectMapper.toResponseDTOList(projectRepository.findAll());
+        Long currentUserId = authorizationService.getCurrentUserId();
+        return projectMapper.toResponseDTOList(projectRepository.findByMembersUserId(currentUserId));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<ProjectResponseDTO> findProjectById(Long id) {
-        return projectRepository.findById(id).map(projectMapper::toResponseDTO);
+        Optional<Project> project = projectRepository.findById(id);
+        project.ifPresent(p -> authorizationService.checkMember(p.getId()));
+        return project.map(projectMapper::toResponseDTO);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ProjectResponseDTO> findProjectsByMemberId(Long userId) {
+        if (!authorizationService.getCurrentUserId().equals(userId)) {
+            throw new AccessDeniedException(
+                    "Vous ne pouvez consulter que vos propres projets");
+        }
         return projectMapper.toResponseDTOList(projectRepository.findByMembersUserId(userId));
     }
 
@@ -121,6 +146,7 @@ public class ProjectServiceImpl implements ProjectService {
         if (!projectRepository.existsById(projectId)) {
             throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
+        authorizationService.checkMember(projectId);
         return projectMemberMapper.toResponseDTOList(projectMemberRepository.findByProjectId(projectId));
     }
 
@@ -132,6 +158,8 @@ public class ProjectServiceImpl implements ProjectService {
 
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new EntityNotFoundException("Project not found with id: " + projectId));
+        authorizationService.checkRole(projectId, Role.SCRUM_MASTER);
+
         User user = userRepository.findById(dto.getUserId())
                 .orElseThrow(() -> new EntityNotFoundException("User not found with id: " + dto.getUserId()));
 
@@ -159,10 +187,20 @@ public class ProjectServiceImpl implements ProjectService {
         if (newRole == null) {
             throw new IllegalArgumentException("New role cannot be null");
         }
+        if (!projectRepository.existsById(projectId)) {
+            throw new EntityNotFoundException("Project not found with id: " + projectId);
+        }
+        authorizationService.checkRole(projectId, Role.SCRUM_MASTER);
 
         ProjectMember membership = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new EntityNotFoundException(
                         "User " + userId + " is not a member of project " + projectId));
+
+        if (membership.getRole() == Role.SCRUM_MASTER && newRole != Role.SCRUM_MASTER
+                && projectMemberRepository.findByProjectIdAndRole(projectId, Role.SCRUM_MASTER).size() <= 1) {
+            throw new IllegalStateException(
+                    "Cannot change role of the only Scrum Master of project " + projectId);
+        }
 
         membership.setRole(newRole);
         projectMemberRepository.save(membership);
@@ -175,6 +213,7 @@ public class ProjectServiceImpl implements ProjectService {
         if (!projectRepository.existsById(projectId)) {
             throw new EntityNotFoundException("Project not found with id: " + projectId);
         }
+        authorizationService.checkRole(projectId, Role.SCRUM_MASTER);
 
         ProjectMember membership = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new EntityNotFoundException(
